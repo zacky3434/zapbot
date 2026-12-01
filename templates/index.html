@@ -1,0 +1,705 @@
+<!DOCTYPE html>
+<html lang="id" class="dark">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Zapbot — AI Assistant</title>
+
+    <!-- Cegah kedipan tema (Dark/Light Mode) saat halaman dimuat -->
+    <script>
+        (function () {
+            const savedTheme = localStorage.getItem("zapbot_theme");
+            if (savedTheme === "light") {
+                document.documentElement.classList.remove("dark");
+            } else {
+                document.documentElement.classList.add("dark");
+            }
+        })();
+    </script>
+
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            darkMode: "class",
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ["Inter", "system-ui", "-apple-system", "sans-serif"],
+                    },
+                },
+            },
+        };
+    </script>
+
+    <!-- Marked.js untuk merender format Markdown dari balasan Gemini -->
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+
+    <style>
+        /* Scrollbar halus */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: rgba(148, 163, 184, 0.35);
+            border-radius: 9999px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: rgba(148, 163, 184, 0.55);
+        }
+
+        /* Animasi masuk pesan */
+        @keyframes fadeSlideUp {
+            from {
+                opacity: 0;
+                transform: translateY(8px);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+        .msg-animate {
+            animation: fadeSlideUp 0.22s ease-out forwards;
+        }
+
+        /* Styling konten Markdown balasan Zapbot */
+        .markdown-body p {
+            margin-bottom: 0.65rem;
+            line-height: 1.65;
+        }
+        .markdown-body p:last-child {
+            margin-bottom: 0;
+        }
+        .markdown-body ul,
+        .markdown-body ol {
+            margin: 0.5rem 0 0.75rem 1.35rem;
+        }
+        .markdown-body ul {
+            list-style-type: disc;
+        }
+        .markdown-body ol {
+            list-style-type: decimal;
+        }
+        .markdown-body li {
+            margin-bottom: 0.3rem;
+            line-height: 1.6;
+        }
+        .markdown-body h1,
+        .markdown-body h2,
+        .markdown-body h3 {
+            font-weight: 700;
+            margin-top: 0.9rem;
+            margin-bottom: 0.45rem;
+        }
+        .markdown-body h1 { font-size: 1.25rem; }
+        .markdown-body h2 { font-size: 1.12rem; }
+        .markdown-body h3 { font-size: 1.02rem; }
+        .markdown-body code:not(pre code) {
+            background-color: rgba(99, 102, 241, 0.14);
+            color: #6366f1;
+            padding: 0.15rem 0.4rem;
+            border-radius: 0.375rem;
+            font-size: 0.875em;
+            font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        }
+        .dark .markdown-body code:not(pre code) {
+            background-color: rgba(129, 140, 248, 0.18);
+            color: #a5b4fc;
+        }
+        .markdown-body pre {
+            position: relative;
+            background-color: #0f172a;
+            color: #e2e8f0;
+            padding: 2.2rem 1rem 0.95rem 1rem;
+            border-radius: 0.75rem;
+            overflow-x: auto;
+            margin: 0.75rem 0;
+            border: 1px solid rgba(148, 163, 184, 0.2);
+            font-size: 0.86rem;
+            line-height: 1.55;
+        }
+        .markdown-body blockquote {
+            border-left: 3px solid #6366f1;
+            padding-left: 0.85rem;
+            margin: 0.65rem 0;
+            opacity: 0.9;
+            font-style: italic;
+        }
+        .markdown-body table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 0.75rem 0;
+            font-size: 0.9rem;
+        }
+        .markdown-body th,
+        .markdown-body td {
+            border: 1px solid rgba(148, 163, 184, 0.3);
+            padding: 0.45rem 0.7rem;
+            text-align: left;
+        }
+        .markdown-body th {
+            background-color: rgba(99, 102, 241, 0.12);
+            font-weight: 600;
+        }
+    </style>
+</head>
+<body
+    data-model="{{ model_name }}"
+    class="bg-slate-50 text-slate-800 dark:bg-slate-950 dark:text-slate-100 h-screen overflow-hidden flex transition-colors duration-200"
+>
+    <!-- Overlay Mobile Sidebar -->
+    <div
+        id="sidebar-backdrop"
+        onclick="toggleSidebar(false)"
+        class="fixed inset-0 bg-slate-950/60 backdrop-blur-xs z-30 hidden lg:hidden"
+    ></div>
+
+    <!-- ========================
+         SIDEBAR RIWAYAT OBROLAN
+         ======================== -->
+    <aside
+        id="sidebar"
+        class="fixed lg:static inset-y-0 left-0 z-40 w-72 bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 flex flex-col transform -translate-x-full lg:translate-x-0 transition-transform duration-200 ease-in-out"
+    >
+        <!-- Header Brand -->
+        <div class="p-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+            <div class="flex items-center gap-2.5">
+                <div class="w-9 h-9 rounded-xl bg-gradient-to-tr from-indigo-600 via-blue-600 to-purple-600 flex items-center justify-center text-white shadow-md shadow-indigo-500/25">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z" />
+                    </svg>
+                </div>
+                <div>
+                    <h1 class="font-bold text-base tracking-tight leading-none">Zapbot</h1>
+                    <span class="text-[11px] text-slate-500 dark:text-slate-400">Powered by Gemini Flash</span>
+                </div>
+            </div>
+
+            <button
+                onclick="toggleSidebar(false)"
+                class="lg:hidden p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+                title="Tutup Sidebar"
+            >
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+                </svg>
+            </button>
+        </div>
+
+        <!-- Tombol Obrolan Baru -->
+        <div class="p-3">
+            <button
+                onclick="startNewChat()"
+                class="w-full py-2.5 px-3.5 rounded-xl bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white font-medium text-sm flex items-center justify-center gap-2 shadow-sm shadow-indigo-500/20 transition cursor-pointer"
+            >
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.3" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4" />
+                </svg>
+                Obrolan Baru
+            </button>
+        </div>
+
+        <!-- Daftar Sesi -->
+        <div class="px-3 pb-1.5">
+            <p class="text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500 px-2">
+                Riwayat Percakapan
+            </p>
+        </div>
+        <div id="session-list" class="flex-1 overflow-y-auto px-3 space-y-1 pb-4">
+            <!-- Diisi otomatis via JavaScript -->
+        </div>
+
+        <!-- Info Model di Bagian Bawah Sidebar -->
+        <div class="p-3 border-t border-slate-200 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400 flex items-center justify-between">
+            <span class="truncate">Model: <strong class="text-slate-700 dark:text-slate-200">{{ model_name }}</strong></span>
+            <span class="w-2 h-2 rounded-full bg-emerald-500 shrink-0" title="Terhubung"></span>
+        </div>
+    </aside>
+
+    <!-- ========================
+         AREA UTAMA CHAT
+         ======================== -->
+    <main class="flex-1 flex flex-col min-w-0 h-full">
+        <!-- Navbar Atas -->
+        <header class="h-14 px-4 border-b border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/80 backdrop-blur-md flex items-center justify-between shrink-0">
+            <div class="flex items-center gap-3 min-w-0">
+                <button
+                    onclick="toggleSidebar(true)"
+                    class="lg:hidden p-2 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+                    title="Buka Riwayat"
+                >
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16" />
+                    </svg>
+                </button>
+                <h2 id="current-chat-title" class="font-semibold text-sm sm:text-base truncate">
+                    Obrolan Baru
+                </h2>
+            </div>
+
+            <div class="flex items-center gap-2">
+                <span class="hidden sm:inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-700 dark:bg-indigo-950/70 dark:text-indigo-300 border border-indigo-200/70 dark:border-indigo-800/60">
+                    ⚡ {{ model_name }}
+                </span>
+
+                <!-- Tombol Toggle Dark / Light Mode -->
+                <button
+                    id="theme-toggle"
+                    onclick="toggleTheme()"
+                    class="p-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-100/70 dark:bg-slate-800 hover:bg-slate-200/70 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 transition cursor-pointer"
+                    title="Ganti Tema Terang / Gelap"
+                >
+                    <!-- Ikon Matahari (tampil saat Dark Mode) -->
+                    <svg id="icon-sun" class="w-4 h-4 hidden dark:block" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z" />
+                    </svg>
+                    <!-- Ikon Bulan (tampil saat Light Mode) -->
+                    <svg id="icon-moon" class="w-4 h-4 block dark:hidden" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z" />
+                    </svg>
+                </button>
+            </div>
+        </header>
+
+        <!-- Kontainer Pesan -->
+        <div id="chat-scroll-area" class="flex-1 overflow-y-auto px-4 py-6">
+            <div class="max-w-3xl mx-auto">
+                <!-- Layar Sambutan (Tampil saat sesi kosong) -->
+                <div id="welcome-screen" class="py-10 text-center space-y-6 msg-animate">
+                    <div class="w-16 h-16 mx-auto rounded-2xl bg-gradient-to-tr from-indigo-600 via-blue-600 to-purple-600 flex items-center justify-center text-white shadow-lg shadow-indigo-500/30">
+                        <svg class="w-8 h-8" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z" />
+                        </svg>
+                    </div>
+                    <div class="space-y-2">
+                        <h3 class="text-2xl font-bold tracking-tight">Halo, saya Zapbot!</h3>
+                        <p class="text-sm text-slate-500 dark:text-slate-400 max-w-md mx-auto">
+                            Asisten AI berbasis Gemini Flash siap membantu menulis kode, merangkum materi, menjawab pertanyaan, dan bertukar ide.
+                        </p>
+                    </div>
+
+                    <!-- Saran Pertanyaan Cepat -->
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-left max-w-2xl mx-auto pt-2">
+                        <button
+                            onclick="useSuggestion('Buatkan contoh REST API sederhana menggunakan Python Flask dan SQLite.')"
+                            class="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/70 hover:border-indigo-400 dark:hover:border-indigo-500 transition cursor-pointer"
+                        >
+                            <p class="text-xs font-semibold text-indigo-600 dark:text-indigo-400 mb-1">💻 Coding & Backend</p>
+                            <p class="text-xs text-slate-600 dark:text-slate-300">Buatkan contoh REST API sederhana menggunakan Python Flask dan SQLite.</p>
+                        </button>
+
+                        <button
+                            onclick="useSuggestion('Jelaskan perbedaan antara SQLite, MySQL, dan PostgreSQL dalam bentuk tabel.')"
+                            class="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/70 hover:border-indigo-400 dark:hover:border-indigo-500 transition cursor-pointer"
+                        >
+                            <p class="text-xs font-semibold text-purple-600 dark:text-purple-400 mb-1">📊 Perbandingan Teknis</p>
+                            <p class="text-xs text-slate-600 dark:text-slate-300">Jelaskan perbedaan antara SQLite, MySQL, dan PostgreSQL dalam bentuk tabel.</p>
+                        </button>
+
+                        <button
+                            onclick="useSuggestion('Bantu buatkan ide struktur landing page modern untuk aplikasi web.')"
+                            class="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/70 hover:border-indigo-400 dark:hover:border-indigo-500 transition cursor-pointer"
+                        >
+                            <p class="text-xs font-semibold text-blue-600 dark:text-blue-400 mb-1">🎨 Desain UI/UX</p>
+                            <p class="text-xs text-slate-600 dark:text-slate-300">Bantu buatkan ide struktur landing page modern untuk aplikasi web.</p>
+                        </button>
+
+                        <button
+                            onclick="useSuggestion('Berikan 5 tips produktif saat belajar pemrograman web dari nol.')"
+                            class="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/70 hover:border-indigo-400 dark:hover:border-indigo-500 transition cursor-pointer"
+                        >
+                            <p class="text-xs font-semibold text-emerald-600 dark:text-emerald-400 mb-1">🚀 Tips Belajar</p>
+                            <p class="text-xs text-slate-600 dark:text-slate-300">Berikan 5 tips produktif saat belajar pemrograman web dari nol.</p>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Daftar Gelembung Pesan -->
+                <div id="messages-list" class="space-y-5"></div>
+
+                <!-- Indikator Mengetik -->
+                <div id="typing-indicator" class="hidden mt-5 flex items-start gap-3 msg-animate">
+                    <div class="w-8 h-8 rounded-xl bg-gradient-to-tr from-indigo-600 to-purple-600 text-white flex items-center justify-center shrink-0 text-xs font-bold shadow-xs">
+                        ⚡
+                    </div>
+                    <div class="px-4 py-3 rounded-2xl rounded-tl-sm bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex items-center gap-1.5">
+                        <span class="w-2 h-2 rounded-full bg-indigo-500 animate-bounce"></span>
+                        <span class="w-2 h-2 rounded-full bg-indigo-500 animate-bounce [animation-delay:150ms]"></span>
+                        <span class="w-2 h-2 rounded-full bg-indigo-500 animate-bounce [animation-delay:300ms]"></span>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Area Input Pesan -->
+        <div class="p-3 sm:p-4 border-t border-slate-200 dark:border-slate-800 bg-white/90 dark:bg-slate-900/90 backdrop-blur-md shrink-0">
+            <form id="chat-form" onsubmit="handleSend(event)" class="max-w-3xl mx-auto">
+                <div class="flex items-end gap-2 bg-slate-100 dark:bg-slate-800/90 border border-slate-200 dark:border-slate-700 focus-within:border-indigo-500 dark:focus-within:border-indigo-500 rounded-2xl p-2 transition">
+                    <textarea
+                        id="message-input"
+                        rows="1"
+                        placeholder="Ketik pesan untuk Zapbot... (Enter kirim, Shift+Enter baris baru)"
+                        class="flex-1 bg-transparent border-0 focus:ring-0 focus:outline-none resize-none text-sm px-2 py-1.5 max-h-36 text-slate-800 dark:text-slate-100 placeholder-slate-400"
+                        oninput="autoResize(this)"
+                        onkeydown="handleKeyDown(event)"
+                    ></textarea>
+
+                    <button
+                        id="send-button"
+                        type="submit"
+                        class="p-2.5 rounded-xl bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 disabled:opacity-50 disabled:cursor-not-allowed text-white transition shrink-0 cursor-pointer"
+                        title="Kirim Pesan"
+                    >
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M5 12h14M12 5l7 7-7 7" />
+                        </svg>
+                    </button>
+                </div>
+            </form>
+        </div>
+    </main>
+
+    <!-- ========================
+         LOGIKA JAVASCRIPT FRONTEND
+         ======================== -->
+    <script>
+        let currentSessionId = null;
+        let isSending = false;
+
+        // Konfigurasi Marked.js
+        marked.setOptions({
+            breaks: true,
+            gfm: true,
+        });
+
+        // Inisialisasi saat halaman siap
+        document.addEventListener("DOMContentLoaded", () => {
+            loadSessions();
+        });
+
+        function toggleTheme() {
+            const html = document.documentElement;
+            const isDark = html.classList.toggle("dark");
+            localStorage.setItem("zapbot_theme", isDark ? "dark" : "light");
+        }
+
+        function toggleSidebar(open) {
+            const sidebar = document.getElementById("sidebar");
+            const backdrop = document.getElementById("sidebar-backdrop");
+            if (open) {
+                sidebar.classList.remove("-translate-x-full");
+                backdrop.classList.remove("hidden");
+            } else {
+                sidebar.classList.add("-translate-x-full");
+                backdrop.classList.add("hidden");
+            }
+        }
+
+        function autoResize(el) {
+            el.style.height = "auto";
+            el.style.height = Math.min(el.scrollHeight, 144) + "px";
+        }
+
+        function handleKeyDown(e) {
+            if (e.key === "Enter" && !e.shiftKey) {
+                e.preventDefault();
+                handleSend(e);
+            }
+        }
+
+        function escapeHtml(text) {
+            const div = document.createElement("div");
+            div.textContent = text;
+            return div.innerHTML;
+        }
+
+        function renderMarkdown(text) {
+            const rawHtml = marked.parse(text || "");
+            const temp = document.createElement("div");
+            temp.innerHTML = rawHtml;
+
+            // Tambahkan tombol "Salin" di setiap blok kode <pre>
+            temp.querySelectorAll("pre").forEach((pre) => {
+                const copyBtn = document.createElement("button");
+                copyBtn.type = "button";
+                copyBtn.textContent = "Salin";
+                copyBtn.className =
+                    "absolute top-2 right-2 text-[11px] px-2 py-0.5 rounded bg-slate-700 hover:bg-slate-600 text-slate-200 transition cursor-pointer";
+                copyBtn.onclick = () => {
+                    const code = pre.querySelector("code")?.innerText || pre.innerText;
+                    navigator.clipboard.writeText(code);
+                    copyBtn.textContent = "Tersalin!";
+                    setTimeout(() => (copyBtn.textContent = "Salin"), 1500);
+                };
+                pre.appendChild(copyBtn);
+            });
+
+            return temp;
+        }
+
+        function scrollToBottom() {
+            const area = document.getElementById("chat-scroll-area");
+            area.scrollTop = area.scrollHeight;
+        }
+
+        // ========================
+        // MANAJEMEN SESI (SIDEBAR)
+        // ========================
+        async function loadSessions() {
+            try {
+                const res = await fetch("/api/sessions");
+                const data = await res.json();
+                const listEl = document.getElementById("session-list");
+                listEl.innerHTML = "";
+
+                if (!data.sessions || data.sessions.length === 0) {
+                    listEl.innerHTML = `
+                        <p class="text-xs text-slate-400 dark:text-slate-500 text-center py-6">
+                            Belum ada riwayat obrolan.
+                        </p>
+                    `;
+                    return;
+                }
+
+                data.sessions.forEach((session) => {
+                    const isActive = session.id === currentSessionId;
+                    const item = document.createElement("div");
+                    item.className = `group flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-sm cursor-pointer transition ${
+                        isActive
+                            ? "bg-indigo-50 text-indigo-700 dark:bg-indigo-950/80 dark:text-indigo-300 font-medium"
+                            : "text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/70"
+                    }`;
+                    item.onclick = () => selectSession(session.id);
+
+                    item.innerHTML = `
+                        <div class="flex items-center gap-2 min-w-0 flex-1">
+                            <svg class="w-4 h-4 shrink-0 opacity-70" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z" />
+                            </svg>
+                            <span class="truncate text-xs">${escapeHtml(session.title)}</span>
+                        </div>
+                        <div class="hidden group-hover:flex items-center gap-1 shrink-0">
+                            <button
+                                type="button"
+                                onclick="renameSession(event, ${session.id}, '${escapeHtml(session.title).replace(/'/g, "\\'")}')"
+                                class="p-1 rounded hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-500 dark:text-slate-400"
+                                title="Ubah Judul"
+                            >
+                                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="M15.232 5.232l3.536 3.536M9 11l6.232-6.232a2.5 2.5 0 113.536 3.536L12.536 14.5H9V11z" />
+                                </svg>
+                            </button>
+                            <button
+                                type="button"
+                                onclick="deleteSession(event, ${session.id})"
+                                class="p-1 rounded hover:bg-rose-100 dark:hover:bg-rose-950 text-rose-500"
+                                title="Hapus Sesi"
+                            >
+                                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6M9 7V4a1 1 0 011-1h4a1 1 0 011 1v3m-7 0h8" />
+                                </svg>
+                            </button>
+                        </div>
+                    `;
+                    listEl.appendChild(item);
+                });
+            } catch (err) {
+                console.error("Gagal memuat sesi:", err);
+            }
+        }
+
+        async function selectSession(sessionId) {
+            try {
+                const res = await fetch(`/api/sessions/${sessionId}/messages`);
+                const data = await res.json();
+                if (!res.ok) {
+                    alert(data.error || "Gagal membuka sesi.");
+                    return;
+                }
+
+                currentSessionId = sessionId;
+                document.getElementById("current-chat-title").textContent = data.session.title;
+                document.getElementById("welcome-screen").classList.add("hidden");
+
+                const messagesList = document.getElementById("messages-list");
+                messagesList.innerHTML = "";
+
+                data.messages.forEach((msg) => {
+                    appendMessageBubble(msg.role, msg.content, false);
+                });
+
+                loadSessions();
+                toggleSidebar(false);
+                scrollToBottom();
+            } catch (err) {
+                console.error("Gagal memuat pesan:", err);
+            }
+        }
+
+        function startNewChat() {
+            currentSessionId = null;
+            document.getElementById("current-chat-title").textContent = "Obrolan Baru";
+            document.getElementById("messages-list").innerHTML = "";
+            document.getElementById("welcome-screen").classList.remove("hidden");
+            document.getElementById("message-input").focus();
+            loadSessions();
+            toggleSidebar(false);
+        }
+
+        async function renameSession(e, sessionId, oldTitle) {
+            e.stopPropagation();
+            const newTitle = prompt("Masukkan judul baru untuk obrolan ini:", oldTitle);
+            if (!newTitle || !newTitle.trim() || newTitle.trim() === oldTitle) return;
+
+            try {
+                const res = await fetch(`/api/sessions/${sessionId}`, {
+                    method: "PATCH",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ title: newTitle.trim() }),
+                });
+                const data = await res.json();
+                if (res.ok) {
+                    if (currentSessionId === sessionId) {
+                        document.getElementById("current-chat-title").textContent = data.session.title;
+                    }
+                    loadSessions();
+                } else {
+                    alert(data.error || "Gagal mengganti judul.");
+                }
+            } catch (err) {
+                alert("Terjadi gangguan koneksi saat mengubah judul.");
+            }
+        }
+
+        async function deleteSession(e, sessionId) {
+            e.stopPropagation();
+            if (!confirm("Hapus riwayat obrolan ini secara permanen?")) return;
+
+            try {
+                const res = await fetch(`/api/sessions/${sessionId}`, { method: "DELETE" });
+                if (res.ok) {
+                    if (currentSessionId === sessionId) {
+                        startNewChat();
+                    } else {
+                        loadSessions();
+                    }
+                }
+            } catch (err) {
+                alert("Gagal menghapus sesi.");
+            }
+        }
+
+        // ========================
+        // RENDER & KIRIM PESAN
+        // ========================
+        function appendMessageBubble(role, content, animate = true) {
+            const messagesList = document.getElementById("messages-list");
+            const wrapper = document.createElement("div");
+            wrapper.className = animate ? "msg-animate" : "";
+
+            if (role === "user") {
+                wrapper.innerHTML = `
+                    <div class="flex justify-end">
+                        <div class="max-w-[85%] sm:max-w-[75%] px-4 py-3 rounded-2xl rounded-br-sm bg-gradient-to-r from-indigo-600 to-purple-600 text-white text-sm leading-relaxed shadow-sm whitespace-pre-wrap break-words">${escapeHtml(content)}</div>
+                    </div>
+                `;
+            } else if (role === "error") {
+                wrapper.innerHTML = `
+                    <div class="flex items-start gap-3">
+                        <div class="w-8 h-8 rounded-xl bg-rose-600 text-white flex items-center justify-center shrink-0 text-xs font-bold">!</div>
+                        <div class="max-w-[88%] px-4 py-3 rounded-2xl rounded-tl-sm bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-sm">
+                            ${escapeHtml(content)}
+                        </div>
+                    </div>
+                `;
+            } else {
+                const row = document.createElement("div");
+                row.className = "flex items-start gap-3";
+
+                const avatar = document.createElement("div");
+                avatar.className =
+                    "w-8 h-8 rounded-xl bg-gradient-to-tr from-indigo-600 to-purple-600 text-white flex items-center justify-center shrink-0 text-xs font-bold shadow-xs mt-0.5";
+                avatar.textContent = "⚡";
+
+                const bubble = document.createElement("div");
+                bubble.className =
+                    "min-w-0 max-w-[88%] sm:max-w-[82%] px-4 py-3.5 rounded-2xl rounded-tl-sm bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-sm shadow-xs markdown-body";
+                bubble.appendChild(renderMarkdown(content));
+
+                row.appendChild(avatar);
+                row.appendChild(bubble);
+                wrapper.appendChild(row);
+            }
+
+            messagesList.appendChild(wrapper);
+            scrollToBottom();
+        }
+
+        function useSuggestion(text) {
+            const input = document.getElementById("message-input");
+            input.value = text;
+            autoResize(input);
+            handleSend(new Event("submit"));
+        }
+
+        async function handleSend(e) {
+            e.preventDefault();
+            if (isSending) return;
+
+            const input = document.getElementById("message-input");
+            const sendBtn = document.getElementById("send-button");
+            const message = input.value.trim();
+            if (!message) return;
+
+            // Sembunyikan welcome screen
+            document.getElementById("welcome-screen").classList.add("hidden");
+
+            // Tampilkan pesan user ke layar
+            appendMessageBubble("user", message);
+            input.value = "";
+            input.style.height = "auto";
+
+            // Aktifkan status loading
+            isSending = true;
+            sendBtn.disabled = true;
+            document.getElementById("typing-indicator").classList.remove("hidden");
+            scrollToBottom();
+
+            try {
+                const res = await fetch("/api/chat", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        message: message,
+                        session_id: currentSessionId,
+                    }),
+                });
+
+                const data = await res.json();
+                document.getElementById("typing-indicator").classList.add("hidden");
+
+                if (!res.ok) {
+                    appendMessageBubble("error", data.error || `Server mengembalikan error (${res.status}).`);
+                } else {
+                    currentSessionId = data.session_id;
+                    document.getElementById("current-chat-title").textContent = data.session_title;
+                    appendMessageBubble("model", data.reply);
+                    loadSessions();
+                }
+            } catch (err) {
+                document.getElementById("typing-indicator").classList.add("hidden");
+                appendMessageBubble("error", `Gagal terhubung ke server Flask: ${err.message}`);
+            } finally {
+                isSending = false;
+                sendBtn.disabled = false;
+                input.focus();
+            }
+        }
+    </script>
+</body>
+</html>
